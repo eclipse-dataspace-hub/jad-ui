@@ -15,6 +15,7 @@ Redline tenant-management API.
 
 - [Features](#features)
 - [Architecture](#architecture)
+- [JAD integration and diagrams](docs/jad-integration.md)
 - [Prerequisites](#prerequisites)
 - [Getting started](#getting-started)
 - [Build and test](#build-and-test)
@@ -60,6 +61,9 @@ Redline tenant-management API.
 - **Multi-theme UI** — Tailwind 4 + daisyUI with a theme switcher.
 
 ## Architecture
+
+For how the dashboard, proxy and file service extend the base platform, see
+[JAD integration](docs/jad-integration.md).
 
 ```
                   ┌──────────────────────────────────────┐
@@ -200,17 +204,18 @@ Provisioning participant identities therefore requires access to jwtlet and
 
 ## Remote file downloads
 
-Owned files use the authenticated file-sharing API. Remote files in Explore use
-`TransferService.requestTransferAndDownload`: initiate the Siglet HTTP-pull
+Owned files use the authenticated file-sharing API. Remote files in Files and
+Explore use `TransferService.requestTransferAndDownload`: initiate the Siglet HTTP-pull
 profile, wait for `STARTED`, retrieve the transfer's `{ token, endpoint }` EDR
 from Siglet, fetch the endpoint with the transfer token, and download the Blob
 in the browser. This JAD deployment does not expose the EDC `/v3/edrs` API.
 
 `participant-config.json`'s `siglet.baseUrl` must point at a CORS-enabled,
 participant-scoped token proxy, not at a Siglet API expecting jwtlet tokens from
-the browser. Uploaded assets now include the owner's `participantContextId`
-and `fileId` in `dataplaneMetadata.properties`; Siglet must map both to the
-same-named download-token claims. Old assets need metadata migration or re-upload.
+the browser. Uploads include `fileId` and the owner's `participantContextId` in
+`dataplaneMetadata.properties`. JAD's Helm override maps `flow.metadata.fileId`
+and `flow.participantContextId` to the corresponding download-token claims.
+Assets missing `fileId` in their dataplane metadata need migration or re-upload.
 
 See [download setup and verification](ops/transfer-download/README.md) for
 Siglet configuration, proxy authentication, and the verified browser flow.
