@@ -499,6 +499,10 @@ Cluster-internal registration endpoints are configurable in
 - `CONTROLPLANE_MANAGEMENT_URL` — management base, including `/api/mgmt`.
 - `SIGLET_SIGNALING_URL` — Siglet signaling base (port 8081).
 - `JWTLET_TOKEN_EXCHANGE_URL` — jwtlet token-exchange base (port 8080; the agent appends `/token`).
+- `JWTLET_ISSUER` — jwtlet issuer used for `iss` validation (default
+  `http://jwtlet.edc-v.svc.cluster.local:8080`, matching jwtlet's `iss` claim).
+- `JWTLET_JWKS_URI` — jwtlet JWKS advertised in dataplane registrations
+  (defaults to `<issuer>/.well-known/jwks.json`).
 - `JWTLET_AUDIENCE` — exchanged token audience (default `edcv`).
 - `DID_SCHEME` — `http` (development default) or `https` for DID documents. The
   agent retains its existing `/<path>/.well-known/did.json` path convention,

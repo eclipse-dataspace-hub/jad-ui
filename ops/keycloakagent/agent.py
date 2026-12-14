@@ -60,6 +60,16 @@ class Config:
         self.jwtlet_token_exchange_url = os.environ.get(
             "JWTLET_TOKEN_EXCHANGE_URL", "http://jwtlet.edc-v.svc:8080"
         )
+        # Issuer and JWKS advertised in dataplane registrations so Siglet can
+        # validate the signaling tokens minted by jwtlet. The issuer must match
+        # the `iss` claim exactly (jwtlet uses the cluster.local service name).
+        self.jwtlet_issuer = os.environ.get(
+            "JWTLET_ISSUER", "http://jwtlet.edc-v.svc.cluster.local:8080"
+        )
+        self.jwtlet_jwks_uri = os.environ.get(
+            "JWTLET_JWKS_URI",
+            f"{self.jwtlet_issuer.rstrip('/')}/.well-known/jwks.json",
+        )
         self.jwtlet_token_file = os.environ.get(
             "JWTLET_TOKEN_FILE", "/var/run/secrets/jwtlet/token"
         )
@@ -291,21 +301,30 @@ def register_siglet_dataplane(session, subject_token, participant_context_id):
         raise RuntimeError("jwtlet did not return a management access_token")
 
     context = quote(participant_context_id, safe="")
+    payload = {
+        "dataplaneId": f"siglet-{participant_context_id}",
+        "endpoint": f"{CONFIG.siglet_signaling_url.rstrip('/')}/api/v1/{context}/dataflows",
+        "profiles": [SIGLET_HTTP_PULL],
+        "labels": [],
+        "authorization": {
+            "type": "oauth2_token_exchange",
+            "tokenExchangeEndpoint": token_endpoint,
+            "resource": participant_context_id,
+            "scope": "signaling",
+            "issuer": CONFIG.jwtlet_issuer,
+            "jwksUri": CONFIG.jwtlet_jwks_uri,
+        },
+    }
+    log.info(
+        "Siglet dataplane PUT %s/v5/participants/%s/dataplanes body:\n%s",
+        CONFIG.controlplane_management_url.rstrip("/"),
+        context,
+        json.dumps(payload, indent=2, sort_keys=True),
+    )
     response = session.put(
         f"{CONFIG.controlplane_management_url.rstrip('/')}/v5/participants/{context}/dataplanes",
         headers=_bearer(token),
-        json={
-            "dataplaneId": f"siglet-{participant_context_id}",
-            "endpoint": f"{CONFIG.siglet_signaling_url.rstrip('/')}/api/v1/{context}/dataflows",
-            "transferTypes": [SIGLET_HTTP_PULL],
-            "labels": [],
-            "authorization": {
-                "type": "oauth2_token_exchange",
-                "tokenExchangeEndpoint": token_endpoint,
-                "resource": participant_context_id,
-                "scope": "signaling",
-            },
-        },
+        json=payload,
         timeout=30,
     )
     response.raise_for_status()

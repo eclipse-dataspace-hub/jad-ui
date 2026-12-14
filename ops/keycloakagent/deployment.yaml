@@ -39,6 +39,11 @@ spec:
               value: http://jwtlet.edc-v.svc:8081
             - name: JWTLET_TOKEN_EXCHANGE_URL
               value: http://jwtlet.edc-v.svc:8080
+            # Siglet validates signaling tokens against jwtlet's issuer/JWKS.
+            - name: JWTLET_ISSUER
+              value: http://jwtlet.edc-v.svc.cluster.local:8080
+            - name: JWTLET_JWKS_URI
+              value: http://jwtlet.edc-v.svc.cluster.local:8080/.well-known/jwks.json
             - name: JWTLET_TOKEN_FILE
               value: /var/run/secrets/jwtlet/token
             - name: JWTLET_AUDIENCE
