@@ -1,8 +1,8 @@
 # JAD policy profile seed
 
-Temporary standalone Kubernetes Job, intended to move into the JAD
-`jad-dataspace-profile` Helm chart later. It uses the existing platform
-`seed-jobs` service account and has no Helm dependency.
+Kubernetes Job installed by the JAD UI Helm chart in `ops/`, intended to move
+into the JAD `jad-dataspace-profile` chart later. It uses the existing platform
+`seed-jobs` service account.
 
 ## What it registers
 
@@ -52,43 +52,42 @@ causes the Job to fail rather than overwrite an unrelated record.
 
 ## Deploy / rerun
 
-From the repository root, deploy Keycloak (Gateway API), the identity-sync agent
-and this seed Job together:
+Prepare the chart dependencies as described in the
+[deployment instructions](../../README.md#deploy-with-helm). From
+the repository root, deploy the chart and follow the seed:
 
 ```bash
-kubectl apply -k ops/
+helm upgrade --install jad-ui ./ops --namespace edc-v
 kubectl -n edc-v logs -f job/jad-profile-seed
 kubectl -n edc-v wait --for=condition=complete job/jad-profile-seed --timeout=900s
 ```
 
-To deploy only the seed, use `kubectl apply -k ops/jad-profile-seed/`. Both entry
-points include the schema, code and settings ConfigMaps; no helper script or
-separate ConfigMap creation is required. This Kustomization generates the schema
-ConfigMap directly from the local [`jad-profile.json`](jad-profile.json).
-Angular's build and test asset configuration publishes only that JSON file at
-`config/jad-profile.json`, so the UI and seed share one source. No Kubernetes
-manifests are placed in `public/` or published by this asset mapping, and
-Kustomize's default load restrictions remain enabled.
+To deploy only the seed, use a separate release and disable the other
+components (`ui.enabled`, `keycloak.enabled`, `keycloakAgent.enabled`,
+`file-sharing-app.enabled`, and `edc-administration-api-client.enabled`). Do not
+install a second seed release if one is already present in the namespace.
+The chart generates its schema ConfigMap from [`jad-profile.json`](jad-profile.json),
+the same JSON file published by Angular at `config/jad-profile.json`.
 
-Applying an existing Job does not run it again. For an immediate rerun, wait for
-the current run to finish, then delete only the seed Job and reapply:
+Upgrading an existing Job does not run it again. For an immediate rerun, wait for
+the current run to finish, then delete only the seed Job and upgrade with the
+same values overrides:
 
 ```bash
 kubectl -n edc-v delete job jad-profile-seed --ignore-not-found --wait=true
-kubectl apply -k ops/
+helm upgrade jad-ui ./ops --namespace edc-v
 ```
 
-Otherwise, applying after TTL cleanup creates a new run. ConfigMap names stay
+Otherwise, upgrading after TTL cleanup creates a new run. ConfigMap names stay
 stable so changes to the schema, script, expressions or settings do not change
-the Job's immutable pod template. If changing `job.yaml` while the Job still
-exists, delete the Job before applying the new template.
+the Job's immutable pod template. If changing the Job's pod template while the
+Job still exists, delete it before upgrading.
 
 Defaults target `controlplane.edc-v.svc.cluster.local:8081/api/mgmt` and
-`jwtlet.edc-v.svc.cluster.local:8080/token`. Edit `kustomization.yaml` for a different
-host, resource, scope, audience or timeout. For a different namespace, update the
-`namespace` in `ops/kustomization.yaml` and the component Kustomizations, plus
-namespace-specific endpoint values. If changing the Kubernetes subject-token
-audience or service account, also edit `job.yaml` to match the platform mapping.
+`jwtlet.edc-v.svc.cluster.local:8080/token`. Override `profileSeed.settings` for a different
+host, resource, scope, audience or timeout. For a different release namespace,
+update namespace-specific endpoint values as needed. Set `profileSeed.subjectTokenAudience`
+and `profileSeed.serviceAccountName` to match the platform's mapping.
 Tokens are projected by Kubernetes and exchanged inside the Pod; no admin token
 is stored in a manifest or logged. Transport errors, HTTP 429 and 5xx responses
 have bounded retries; HTTP 401 triggers one token refresh. The Pod runs non-root
@@ -97,6 +96,33 @@ with a read-only root filesystem and no runtime package installation.
 Finished Jobs (successful or failed) are removed after one hour; code, settings
 and schema ConfigMaps remain. Retrieve logs before TTL cleanup. The deadline is
 15 minutes.
+
+## Troubleshooting token exchange
+
+If `POST /token` returns 500 and JWTlet logs a Vault 403 while reading signing-key
+metadata, the failure is in JWTlet's Vault authentication or Transit permissions,
+not the seed Job's Kubernetes token. With the default platform names, check:
+
+```bash
+kubectl -n edc-v logs deploy/jwtlet -c vault-agent --since=30m
+kubectl -n edc-v logs deploy/jwtlet -c jwtlet --since=30m
+kubectl -n edc-v get pods,jobs
+```
+
+`invalid token` means Vault rejected the credential JWTlet used. Check the agent's
+login and renewal logs and whether Vault restarted. The bundled development Vault
+is in-memory: after a restart, rerun the platform's Vault bootstrap to restore
+its auth configuration, policies, and signing key. If the agent can authenticate
+but JWTlet still reports an invalid credential, restart the JWTlet Deployment to
+recreate the pod and its shared token volume.
+
+If Vault accepts the token but denies the key read, verify the `jwtlet-role`
+Kubernetes auth role is bound to the `jwtlet-sa` service account in the platform
+namespace and grants `jwtlet-policy`. With the platform defaults, that policy
+allows `read` on `transit/keys/signing-jwtlet_pc` and `update` on
+`transit/sign/signing-jwtlet_pc`. Restore the scoped policy through the platform;
+do not give the seed Job a Vault token. After JWTlet recovers, rerun the seed as
+shown above.
 
 ## Validation and scope
 
@@ -127,21 +153,18 @@ review the payloads before applying to production.
 
 ## Local checks
 
-Requires Python and kubectl; no Chrome, cluster, third-party Python dependencies,
-or sibling checkout required:
+Requires Python, Helm and the chart dependencies (see the
+[deployment instructions](../../README.md#deploy-with-helm)); no
+Chrome or Kubernetes cluster is required:
 
 ```bash
+helm lint --strict ./ops
 python3 -B -m unittest discover -s ops/jad-profile-seed -p 'test_*.py' -v
-kubectl kustomize ops/jad-profile-seed > /tmp/jad-profile-seed.yaml
-kubectl kustomize ops/ > /tmp/jad-ops.yaml
 ```
 
 Tests use a local HTTP server to check request bodies, jwtlet exchange,
 registration order, convergent reruns, token refresh, retries, and failure paths.
-Manifest tests render the standalone seed, gateway-only Keycloak and combined
-`ops/` Kustomizations, checking schema content, ConfigMap references, resources
-and the schema-only Angular asset mapping.
-When migrating to Helm, mount the same script and CEL payloads, package the shared
-schema as chart content, and replace the Kustomize settings with chart values.
+Manifest tests render the JAD UI Helm chart and check the bundled resources,
+ConfigMap contents and references, and the schema-only Angular asset mapping.
 Run after the platform's jwtlet/issuer seeds; no participant provisioning is
 required for these global registrations.

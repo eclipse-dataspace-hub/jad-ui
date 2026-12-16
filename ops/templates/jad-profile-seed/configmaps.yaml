@@ -1,0 +1,31 @@
+{{- if .Values.profileSeed.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jad-profile-schema
+  namespace: {{ .Release.Namespace }}
+data:
+  jad-profile.json: |
+    {{- .Files.Get "jad-profile-seed/jad-profile.json" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jad-profile-seed-code
+  namespace: {{ .Release.Namespace }}
+data:
+  seed.py: |
+    {{- .Files.Get "jad-profile-seed/seed.py" | nindent 4 }}
+  cel-expressions.json: |
+    {{- .Files.Get "jad-profile-seed/cel-expressions.json" | nindent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jad-profile-seed-settings
+  namespace: {{ .Release.Namespace }}
+data:
+  {{- range $key, $value := .Values.profileSeed.settings }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- end }}

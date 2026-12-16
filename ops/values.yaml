@@ -1,0 +1,95 @@
+ui:
+  enabled: true
+  image:
+    repository: ghcr.io/eclipse-dataspace-hub/jad-ui
+    tag: "" # Defaults to Chart.appVersion.
+    pullPolicy: Always
+  imagePullSecrets: []
+  httpRoute:
+    enabled: true
+    hostnames:
+      - jad.localhost
+    parentRefs:
+      - name: edcv-gateway
+  # Override files individually; files not listed here are served from the image.
+  config:
+    auth-config.json:
+      issuer: http://keycloak.jad.localhost/realms/jad-dev
+      clientId: jad-ui
+      scope: openid profile email roles
+      redirectUri: http://jad.localhost/login
+      postLogoutRedirectUri: http://jad.localhost/login
+      strictDiscoveryDocumentValidation: false
+      requireHttps: false
+
+# Development Keycloak and realm. Do not expose the default credentials publicly.
+keycloak:
+  enabled: true
+  image: quay.io/keycloak/keycloak:26.5.2
+  admin:
+    username: admin
+    password: admin
+    existingSecret: "" # Keys: KC_BOOTSTRAP_ADMIN_USERNAME, KC_BOOTSTRAP_ADMIN_PASSWORD.
+  gateway:
+    enabled: true
+    className: traefik
+    hostname: keycloak.jad.localhost
+
+keycloakAgent:
+  enabled: true
+  image: python:3.12-slim
+  serviceAccountName: cfm-agents
+  subjectTokenAudience: https://kubernetes.default.svc.cluster.local
+  admin:
+    username: admin
+    password: admin
+    existingSecret: "" # Keys: KEYCLOAK_ADMIN_USERNAME, KEYCLOAK_ADMIN_PASSWORD.
+  env:
+    REDLINE_URL: http://redline.edc-v.svc:8081
+    REDLINE_POLL_INTERVAL: "60"
+    DID_SCHEME: http
+    JWTLET_MANAGEMENT_URL: http://jwtlet.edc-v.svc:8081
+    JWTLET_TOKEN_EXCHANGE_URL: http://jwtlet.edc-v.svc:8080
+    JWTLET_ISSUER: http://jwtlet.edc-v.svc.cluster.local:8080
+    JWTLET_JWKS_URI: http://jwtlet.edc-v.svc.cluster.local:8080/.well-known/jwks.json
+    JWTLET_TOKEN_FILE: /var/run/secrets/jwtlet/token
+    JWTLET_AUDIENCE: edcv
+    # The release namespace, proxy fullnameOverride and bundled Keycloak Service
+    # provide defaults for JWTLET_NAMESPACE, JWTLET_EDC_PROXY_SA and KEYCLOAK_BASE_URL.
+    JWTLET_SCOPES: '["write","read","management-api:admin","siglet-token"]'
+    KEYCLOAK_REALM: jad-dev
+    KEYCLOAK_ADMIN_REALM: master
+    KEYCLOAK_ADMIN_CLIENT_ID: admin-cli
+    KEYCLOAK_USER_ROLE: tenant-user
+    KEYCLOAK_TENANT_ADMIN_ROLE: tenant-admin
+    CONTROLPLANE_MANAGEMENT_URL: http://controlplane.edc-v.svc:8081/api/mgmt
+    SIGLET_SIGNALING_URL: http://siglet.edc-v.svc:8081
+    EDC_PROXY_BASE_URL: http://edc-proxy.localhost/proxy
+
+profileSeed:
+  enabled: true
+  image: python:3.13-slim
+  serviceAccountName: seed-jobs
+  subjectTokenAudience: https://kubernetes.default.svc.cluster.local
+  settings:
+    EDC_BASE: http://controlplane.edc-v.svc.cluster.local:8081/api/mgmt
+    EDC_READINESS_URL: http://controlplane.edc-v.svc.cluster.local:8080/api/check/readiness
+    JWTLET_TOKEN_URL: http://jwtlet.edc-v.svc.cluster.local:8080/token
+    JWTLET_TOKEN_FILE: /var/run/secrets/jwtlet/token
+    JWTLET_RESOURCE: issuer
+    JWTLET_SCOPE: admin
+    JWTLET_AUDIENCE: edcv
+    SCHEMA_FILE: /schema/jad-profile.json
+    CEL_FILE: /seed/cel-expressions.json
+    HTTP_TIMEOUT_SECONDS: "30"
+    READINESS_TIMEOUT_SECONDS: "300"
+    HTTP_ATTEMPTS: "5"
+    HTTP_RETRY_DELAY_SECONDS: "2"
+
+file-sharing-app:
+  enabled: true
+  fullnameOverride: file-sharing-app
+
+edc-administration-api-client:
+  enabled: true
+  fullnameOverride: edc-administration-api-client

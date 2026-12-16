@@ -1,0 +1,9 @@
+dependencies:
+- name: file-sharing-app
+  repository: oci://ghcr.io/eclipse-dataspace-hub/charts
+  version: 0.0.1
+- name: edc-administration-api-client
+  repository: oci://ghcr.io/eclipse-dataspace-hub/charts
+  version: 0.0.1
+digest: sha256:111ddf2c55a35bc20e7bd8adb5bfc7334dcc2c56312d65005f029f652a0597fe
+generated: "2026-12-16T14:17:54.778275607+01:00"

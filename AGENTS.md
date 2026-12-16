@@ -47,11 +47,11 @@ Angular 21 (standalone components, lazy-loaded routes) dashboard for Eclipse Dat
 
 ## Dev environment (see README for full details)
 
-- Requires Keycloak SSO. Dev manifests under `ops/` (`kubectl apply -k ops/` deploys Keycloak, keycloakagent and jad-profile-seed). Keycloak is Gateway API-only (GatewayClass `traefik`); its flat manifests are under `ops/keycloak/`. Add `127.0.0.1 keycloak.jad.localhost` to your hosts file. Other dev services live on `*.jad.localhost` and are proxied in-cluster (jwtlet, EDC proxy, file-sharing).
+- Requires Keycloak SSO. The Helm chart under `ops/` deploys the UI, Keycloak, keycloakagent, jad-profile-seed, file-sharing, and EDC proxy; see README for loading dependencies and installing. Keycloak is Gateway API-only (GatewayClass `traefik`); its templates are under `ops/templates/keycloak/`. Add `127.0.0.1 keycloak.jad.localhost` to your hosts file.
 - Participant tokens come from jwtlet (Kubernetes service accounts / token API). `ops/keycloakagent/` (Python) keeps two users per Redline participant in sync with Keycloak every 60s. Users are only created/updated, never deleted, and their passwords are set only on creation. Both roles currently share one EDC proxy service-account jwtlet mapping, so per-role backend scopes require separate proxy/token identities.
 - Browser bearer tokens are not automatically attached to cross-origin Redline or public DID document requests. File-sharing and Siglet use explicit credentials; do not broaden token destinations implicitly.
 - `ops/` also holds Keycloak config; keep manifest/shell-script and README in sync when touching auth/identity flows.
 
 ## Keep in sync
 
-When changing auth, roles, routes, or identity sync, reconcile: `app.routes.ts`, `ACCESS_RULES`, `public/config/app-config.json`, `ops/keycloak/` (realm roles/mappers), and the README's auth/architecture sections.
+When changing auth, roles, routes, or identity sync, reconcile: `app.routes.ts`, `ACCESS_RULES`, `public/config/app-config.json`, `ops/templates/keycloak/` (realm roles/mappers), and the README's auth/architecture sections.

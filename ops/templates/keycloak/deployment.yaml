@@ -1,7 +1,9 @@
+{{- if .Values.keycloak.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: keycloak
+  namespace: {{ .Release.Namespace }}
 spec:
   replicas: 1
   selector:
@@ -11,10 +13,12 @@ spec:
     metadata:
       labels:
         app: keycloak
+      annotations:
+        checksum/realm: {{ include (print $.Template.BasePath "/keycloak/configmap-realm.yaml") . | sha256sum | quote }}
     spec:
       containers:
         - name: keycloak
-          image: quay.io/keycloak/keycloak:26.5.2
+          image: {{ .Values.keycloak.image | quote }}
           args:
             - start-dev
             - --import-realm
@@ -25,7 +29,7 @@ spec:
               name: http
           envFrom:
             - secretRef:
-                name: keycloak-admin
+                name: {{ default "keycloak-admin" .Values.keycloak.admin.existingSecret | quote }}
           env:
             - name: KC_HTTP_ENABLED
               value: "true"
@@ -59,3 +63,4 @@ spec:
         - name: realm-import
           configMap:
             name: keycloak-realm-import
+{{- end }}

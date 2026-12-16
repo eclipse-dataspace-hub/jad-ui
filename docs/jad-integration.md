@@ -5,9 +5,9 @@ The three add-on repositories extend [JAD](https://github.com/eclipse-dataspace-
 | Repository | What it provides |
 | --- | --- |
 | `jad` | Installs Core Platform Distribution (EDC-V, Identity Hub, Issuer Service, CFM, jwtlet, Siglet and the Traefik gateway), then `charts/jad-dataspace-profile` for JAD seeds, Redline and the certificate-exchange dataplane. The optional `/ui` portal is not `jad-ui`. |
-| `jad-ui` | Angular dashboard using EDC Dashboard Core. Operators register/deploy tenants and manage dataspaces; tenant admins manage memberships, partners, policies and contracts; tenant users use Files and Explore. `ops/` adds Keycloak, its sync agent and the JAD policy/CEL seed job. |
-| [`edc-administration-api-client`](https://github.com/FraunhoferISST/edc-administration-api-client) | Spring Boot proxy from Keycloak-authenticated browser calls to EDC APIs and the Siglet token API. Exchanges its **own Kubernetes service-account token** at jwtlet, using the browser token's `participant_context_id` as the resource. Both tenant roles share the same participant-scoped backend permissions. |
-| [`file-sharing-app`](https://github.com/FraunhoferISST/file-sharing-app) | Spring Boot file service backed by MongoDB/GridFS. `/api/files` uses Keycloak and checks the owner context; `/api/dataplane/files` uses a Siglet transfer token. File bytes do not pass through the administration proxy or EDC control plane. |
+| `jad-ui` | Angular dashboard using EDC Dashboard Core. Operators register/deploy tenants and manage dataspaces; tenant admins manage memberships, partners, policies and contracts; tenant users use Files and Explore. The `ops/` Helm chart deploys the dashboard, Keycloak, its sync agent, the JAD policy/CEL seed job, and both app charts below. |
+| [`edc-administration-api-client`](https://github.com/eclipse-dataspace-hub/edc-administration-api-client) | Spring Boot proxy from Keycloak-authenticated browser calls to EDC APIs and the Siglet token API. Exchanges its **own Kubernetes service-account token** at jwtlet, using the browser token's `participant_context_id` as the resource. Both tenant roles share the same participant-scoped backend permissions. |
+| [`file-sharing-app`](https://github.com/eclipse-dataspace-hub/file-sharing-app) | Spring Boot file service backed by MongoDB/GridFS. `/api/files` uses Keycloak and checks the owner context; `/api/dataplane/files` uses a Siglet transfer token. File bytes do not pass through the administration proxy or EDC control plane. |
 
 ## Components
 
@@ -59,7 +59,7 @@ Registration creates a Redline tenant and participant record under service provi
 
 ### Development logins
 
-For tenant accounts, the agent takes the last colon-separated segment of the deployed participant DID as `<slug>`. For example, `did:web:identity.jad.localhost:demo-provider` gives `demo-provider`. When an operator deploys from the UI, that segment normally comes from the slugified tenant name. The operator account is seeded separately by the [Keycloak realm import](../ops/keycloak/configmap-realm.yaml); it is not derived from a tenant DID.
+For tenant accounts, the agent takes the last colon-separated segment of the deployed participant DID as `<slug>`. For example, `did:web:identity.jad.localhost:demo-provider` gives `demo-provider`. When an operator deploys from the UI, that segment normally comes from the slugified tenant name. The operator account is seeded separately by the [Keycloak realm import](../ops/templates/keycloak/configmap-realm.yaml); it is not derived from a tenant DID.
 
 | Role | Username | Initial password |
 | --- | --- | --- |

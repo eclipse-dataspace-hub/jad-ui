@@ -1,0 +1,14 @@
+{{- if .Values.keycloakAgent.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloakagent-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: keycloakagent
+data:
+  agent.py: |
+    {{- .Files.Get "keycloakagent/agent.py" | nindent 4 }}
+  requirements.txt: |
+    {{- .Files.Get "keycloakagent/requirements.txt" | nindent 4 }}
+{{- end }}
