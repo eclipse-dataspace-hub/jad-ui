@@ -1,13 +1,14 @@
+{{- if and .Values.keycloak.enabled .Values.keycloak.gateway.enabled }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: keycloak
-  namespace: edc-v
+  namespace: {{ .Release.Namespace }}
 spec:
   parentRefs:
     - name: keycloak-gateway
   hostnames:
-    - keycloak.jad.localhost
+    - {{ .Values.keycloak.gateway.hostname | quote }}
   rules:
     - matches:
         - path:
@@ -16,3 +17,4 @@ spec:
       backendRefs:
         - name: keycloak
           port: 80
+{{- end }}

@@ -1,0 +1,99 @@
+{{- if .Values.ui.enabled }}
+{{- with .Values.ui.config }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: jad-ui-config
+  namespace: {{ $.Release.Namespace }}
+data:
+  {{- range $filename, $config := . }}
+  {{ $filename | quote }}: |
+    {{- toPrettyJson $config | nindent 4 }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jad-ui
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: jad-ui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: jad-ui
+      annotations:
+        checksum/config: {{ .Values.ui.config | toJson | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.ui.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: jad-ui
+          image: {{ printf "%s:%s" .Values.ui.image.repository (default .Chart.AppVersion .Values.ui.image.tag | toString) | quote }}
+          imagePullPolicy: {{ .Values.ui.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+          {{- with .Values.ui.config }}
+          volumeMounts:
+            {{- range $filename, $_ := . }}
+            - name: runtime-config
+              mountPath: {{ printf "/usr/share/nginx/html/config/%s" $filename | quote }}
+              subPath: {{ $filename | quote }}
+              readOnly: true
+            {{- end }}
+          {{- end }}
+      {{- if .Values.ui.config }}
+      volumes:
+        - name: runtime-config
+          configMap:
+            name: jad-ui-config
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jad-ui
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: jad-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- if .Values.ui.httpRoute.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: jad-ui
+  namespace: {{ .Release.Namespace }}
+spec:
+  {{- with .Values.ui.httpRoute.hostnames }}
+  hostnames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  parentRefs:
+    {{- toYaml .Values.ui.httpRoute.parentRefs | nindent 4 }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: jad-ui
+          port: 80
+{{- end }}
+{{- end }}

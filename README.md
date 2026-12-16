@@ -353,20 +353,45 @@ asset, so the view does not need the platform-admin-only cached-document API.
 
 ## Deploy Kubernetes dev services
 
-The three deployable components under `ops/` — Keycloak, `keycloakagent` and
-`jad-profile-seed` — share one Kustomize entry point. After the platform's
-jwtlet/issuer seeds have completed, deploy all three from the repository root:
+The Helm chart in [`ops/`](ops/) deploys JAD UI, Keycloak, `keycloakagent`, and
+`jad-profile-seed`. It also installs the `file-sharing-app` (with MongoDB) and
+`edc-administration-api-client` charts from `oci://ghcr.io/eclipse-dataspace-hub/charts`.
+
+Install into the existing `edc-v` namespace after the JAD platform's jwtlet and
+issuer seeds have completed. The chart uses the platform's `edcv-gateway`, the
+`traefik` GatewayClass for Keycloak, and its `seed-jobs` and `cfm-agents` service
+accounts. See the [seed prerequisites](ops/jad-profile-seed/README.md#prerequisites).
 
 ```bash
-kubectl apply -k ops/
+helm dependency build ./ops
+helm upgrade --install jad-ui ./ops --namespace edc-v
 ```
 
-The `edc-v` namespace and platform services/service accounts (`seed-jobs` and
-`cfm-agents`) must already exist. Keycloak requires Gateway API CRDs and a
-controller with GatewayClass `traefik`; only gateway mode is supported.
-For the seed's API and permission requirements, see
-[its prerequisites](ops/jad-profile-seed/README.md#prerequisites).
-Each component can also be applied separately with `kubectl apply -k ops/<component>/`.
+Open `http://jad.localhost/` once the Gateway is reachable. The chart uses the
+image `ghcr.io/eclipse-dataspace-hub/jad-ui:latest` by default; pin it with
+`ui.image.tag`. Override runtime JSON under `ui.config` in a Helm values file.
+If you change the UI hostname, update its OIDC redirects and the allowed origins
+and redirect URIs in the [Keycloak realm](ops/templates/keycloak/configmap-realm.yaml).
+These Keycloak and MongoDB defaults are for local development only.
+
+Use `ui.enabled=false` to run Angular via `npm start` instead. Set
+`file-sharing-app.enabled=false` or `edc-administration-api-client.enabled=false`
+if that app is already deployed separately; the chart still needs both dependency
+packages on disk. Component flags and configuration are in [`ops/values.yaml`](ops/values.yaml).
+
+For local development before the pinned versions are available in GHCR, package
+both sibling checkouts (including their `fullnameOverride` support) instead of
+running `helm dependency build`:
+
+```bash
+helm package ../file-sharing-app/k8s ../edc-administration-api-client/k8s --destination ./ops/charts
+```
+
+**Migration:** Helm does not automatically adopt existing Kustomize resources or
+apps in separate Helm releases. Plan cutover before installing; avoid running two
+instances on the same hosts. To keep existing MongoDB data, back it up, stop the
+old MongoDB deployment, and set `file-sharing-app.mongodb.persistence.existingClaim`
+to its PVC name (for legacy Kustomize, `mongodb-data`).
 
 ## JAD policy profile seed
 
@@ -377,8 +402,8 @@ policy-definition creation requests, and register the membership, manufacturer a
 counterparty CEL expressions. It will move to the JAD dataspace-profile Helm
 chart later.
 
-The unified `kubectl apply -k ops/` deployment includes this Job and generates
-its schema ConfigMap directly from the same JSON file used by the UI. Follow
+The Helm chart includes this Job and generates its schema ConfigMap directly
+from the same JSON file used by the UI. Follow
 its progress with:
 
 ```bash
@@ -421,7 +446,7 @@ Missing required claims reject login during callback processing.
 
 ### Dev Keycloak on Kubernetes
 
-Kubernetes manifests for local development are under `ops/keycloak/`.
+Keycloak templates are under `ops/templates/keycloak/`.
 
 1. Add local host mapping:
 
@@ -429,11 +454,7 @@ Kubernetes manifests for local development are under `ops/keycloak/`.
 127.0.0.1 keycloak.jad.localhost
 ```
 
-2. Deploy all dev services (or only Keycloak with `kubectl apply -k ops/keycloak/`):
-
-```bash
-kubectl apply -k ops/
-```
+2. Install the [JAD UI Helm chart](#deploy-kubernetes-dev-services).
 
 3. Verify:
 
@@ -446,7 +467,7 @@ kubectl -n edc-v get httproutes.gateway.networking.k8s.io
 Gateway API support and GatewayClass `traefik` are required; there is no ingress
 overlay. If migrating from the old ingress deployment, delete its existing
 Ingress (`kubectl -n edc-v delete ingress keycloak --ignore-not-found`) because
-`kubectl apply` does not remove resources omitted from the manifests.
+Helm does not manage existing Ingress resources created outside the chart.
 
 Keycloak will be available at `http://keycloak.jad.localhost` and the imported
 realm issuer at `http://keycloak.jad.localhost/realms/jad-dev`.
@@ -473,14 +494,11 @@ claim. The existing username receives `tenant-user`; `<username>-admin` receives
 `tenant-admin`. Conflicting tenant-role mappings are removed from synced users. Only create/update is performed — users no
 longer present in Redline are never removed.
 
-The unified `kubectl apply -k ops/` deployment includes the agent (see
-`ops/keycloakagent/`). When updating its code or configuration, reapply and
-restart it:
+The Helm chart packages the agent from `ops/keycloakagent/`. An upgrade rolls
+out changes to its code or configuration:
 
 ```bash
-kubectl apply -k ops/
-# The ConfigMap has a stable name; restart after agent.py-only changes too.
-kubectl -n edc-v rollout restart deployment/keycloakagent
+helm upgrade --install jad-ui ./ops --namespace edc-v
 kubectl -n edc-v rollout status deployment/keycloakagent
 ```
 
@@ -493,8 +511,8 @@ Every poll repeats `PUT /v5/participants/{id}/dataplanes` with the stable ID
 authorization. Registration failures are logged and retried on the next poll
 without blocking Keycloak user updates. No machine token is put in user claims.
 
-Cluster-internal registration endpoints are configurable in
-`ops/keycloakagent/deployment.yaml`:
+Cluster-internal registration endpoints are configurable under
+`keycloakAgent.env` in `ops/values.yaml`:
 
 - `CONTROLPLANE_MANAGEMENT_URL` — management base, including `/api/mgmt`.
 - `SIGLET_SIGNALING_URL` — Siglet signaling base (port 8081).
@@ -510,7 +528,8 @@ Cluster-internal registration endpoints are configurable in
 
 See [remote download setup and browser verification](ops/transfer-download/README.md).
 Run agent tests with `python -m unittest discover -s ops/keycloakagent -v`
-(requires `requests` and `kubectl` for the rendered ConfigMap check).
+(requires `requests`, Helm and the chart dependencies). See also
+[local chart checks](ops/jad-profile-seed/README.md#local-checks).
 
 On initial creation, the agent uses the path of `did:web:identity.jad.localhost:<path>`
 as the tenant-user's username and password. The admin login is `<path>-admin`
@@ -549,10 +568,11 @@ jad-ui/
 │   └── styles.css               # Tailwind and daisyUI themes
 ├── public/config/               # environment-specific runtime JSON
 ├── ops/
-│   ├── kustomization.yaml       # shared dev-services entry point
-│   ├── keycloak/                # Gateway API-only Keycloak deployment
-│   ├── keycloakagent/           # Redline participant identity sync
-│   └── jad-profile-seed/        # shared schema and temporary schema/CEL seed Job
+│   ├── Chart.yaml               # JAD UI Helm chart and OCI dependencies
+│   ├── values.yaml              # deployment and component settings
+│   ├── templates/               # UI, Keycloak, agent and profile seed manifests
+│   ├── keycloakagent/           # Redline participant identity sync code
+│   └── jad-profile-seed/        # shared schema and schema/CEL seed code
 ├── angular.json                 # jad-ui build, serve and test targets
 ├── package.json                 # jad-ui dependencies and npm commands
 ├── Dockerfile                   # Angular build stage and unprivileged Nginx runtime

@@ -1,0 +1,17 @@
+apiVersion: v2
+name: jad-ui
+description: JAD dashboard and its development services for an existing JAD platform.
+type: application
+version: 0.1.0
+appVersion: "latest"
+sources:
+  - https://github.com/eclipse-dataspace-hub/jad-ui
+dependencies:
+  - name: file-sharing-app
+    version: 0.1.0
+    repository: oci://ghcr.io/eclipse-dataspace-hub/charts
+    condition: file-sharing-app.enabled
+  - name: edc-administration-api-client
+    version: 0.1.0
+    repository: oci://ghcr.io/eclipse-dataspace-hub/charts
+    condition: edc-administration-api-client.enabled

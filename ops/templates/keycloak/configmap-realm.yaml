@@ -1,7 +1,9 @@
+{{- if .Values.keycloak.enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: keycloak-realm-import
+  namespace: {{ .Release.Namespace }}
 data:
   realm-jad-dev.json: |
     {
@@ -147,3 +149,4 @@ data:
         }
       ]
     }
+{{- end }}

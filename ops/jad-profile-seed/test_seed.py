@@ -246,44 +246,37 @@ class SeedTests(unittest.TestCase):
         )
 
 
-class KustomizationTests(unittest.TestCase):
+class HelmChartTests(unittest.TestCase):
+    @staticmethod
+    def render(*args):
+        rendered = subprocess.check_output(
+            ["helm", "template", "jad-ui", str(ROOT / "ops"), "--namespace", "edc-v", *args],
+            text=True,
+        )
+        documents = {}
+        for document in (doc for doc in rendered.split("\n---\n") if doc.strip("\n- ")):
+            kind = re.search(r"^kind: (\S+)$", document, re.MULTILINE).group(1)
+            name = re.search(r"^metadata:\n(?:  .*\n)*?  name: (\S+)$", document, re.MULTILINE)
+            identifier = (kind, name.group(1).strip('"'))
+            if identifier in documents:
+                raise AssertionError(f"duplicate Helm resource: {identifier}")
+            documents[identifier] = document
+        return documents
+
     @classmethod
     def setUpClass(cls):
-        cls.manifests = {}
-        # Render with default load restrictions, without contacting a cluster.
-        for directory in (DIRECTORY, ROOT / "ops/keycloak", ROOT / "ops"):
-            rendered = subprocess.check_output(
-                ["kubectl", "kustomize", str(directory)], text=True,
-            )
-            documents = {}
-            for document in rendered.split("\n---\n"):
-                kind_match = re.search(r"^kind: (\S+)$", document, re.MULTILINE)
-                metadata = document.split("\nmetadata:\n", 1)[1].split("\nspec:\n", 1)[0]
-                name_match = re.search(r"^  name: (\S+)$", metadata, re.MULTILINE)
-                assert kind_match and name_match
-                documents[kind_match.group(1), name_match.group(1)] = document
-            cls.manifests[directory] = documents
+        cls.manifests = cls.render()
 
     def test_seed_includes_shared_schema_and_stable_configmap_references(self):
-        schema_source = (DIRECTORY / "jad-profile.json").read_text()
-        for directory in (DIRECTORY, ROOT / "ops"):
-            with self.subTest(directory=directory):
-                documents = self.manifests[directory]
-                schema_map = documents["ConfigMap", "jad-profile-schema"]
-                embedded = (
-                    schema_map.split("  jad-profile.json: |\n", 1)[1]
-                    .split("kind: ConfigMap\n", 1)[0]
-                )
-                self.assertEqual(dedent(embedded), schema_source)
-                job = documents["Job", "jad-profile-seed"]
-                for name in (
-                    "jad-profile-schema", "jad-profile-seed-code", "jad-profile-seed-settings",
-                ):
-                    self.assertIn(("ConfigMap", name), documents)
-                    self.assertRegex(job, rf"configMap(?:Ref)?:\n\s+name: {name}\n")
-                self.assertIn("serviceAccountName: seed-jobs\n", job)
-                self.assertIn("ttlSecondsAfterFinished: 3600", job)
-        self.assertEqual(len(self.manifests[DIRECTORY]), 4)
+        schema_map = self.manifests["ConfigMap", "jad-profile-schema"]
+        embedded = schema_map.split("  jad-profile.json: |\n", 1)[1]
+        self.assertEqual(dedent(embedded).rstrip(), (DIRECTORY / "jad-profile.json").read_text().rstrip())
+        job = self.manifests["Job", "jad-profile-seed"]
+        for name in ("jad-profile-schema", "jad-profile-seed-code", "jad-profile-seed-settings"):
+            self.assertIn(("ConfigMap", name), self.manifests)
+            self.assertRegex(job, rf"configMap(?:Ref)?:\n\s+name: {name}\n")
+        self.assertIn('serviceAccountName: "seed-jobs"\n', job)
+        self.assertIn("ttlSecondsAfterFinished: 3600", job)
 
     def test_angular_publishes_only_schema_from_seed_directory(self):
         workspace = json.loads((ROOT / "angular.json").read_text())
@@ -305,32 +298,41 @@ class KustomizationTests(unittest.TestCase):
         for filename in ("kustomization.yaml", "kustomization.yml", "Kustomization"):
             self.assertEqual(list((ROOT / "public").rglob(filename)), [])
 
-    def test_keycloak_is_flat_and_gateway_only(self):
-        documents = self.manifests[ROOT / "ops/keycloak"]
-        self.assertEqual(set(documents), {
-            ("ConfigMap", "keycloak-realm-import"),
-            ("Secret", "keycloak-admin"),
-            ("Deployment", "keycloak"),
-            ("Service", "keycloak"),
-            ("Gateway", "keycloak-gateway"),
-            ("HTTPRoute", "keycloak"),
-        })
-        self.assertIn("gatewayClassName: traefik", documents["Gateway", "keycloak-gateway"])
-        self.assertIn("keycloak.jad.localhost", documents["HTTPRoute", "keycloak"])
-        self.assertFalse((ROOT / "ops/keycloak/base").exists())
-        self.assertFalse((ROOT / "ops/keycloak/overlays").exists())
+    def test_keycloak_uses_gateway_api(self):
+        self.assertNotIn(("Ingress", "keycloak"), self.manifests)
+        self.assertIn('gatewayClassName: "traefik"', self.manifests["Gateway", "keycloak-gateway"])
+        self.assertIn("keycloak.jad.localhost", self.manifests["HTTPRoute", "keycloak"])
 
-    def test_ops_combines_all_three_deployments_in_edc_v(self):
-        expected = set(self.manifests[DIRECTORY]) | set(self.manifests[ROOT / "ops/keycloak"]) | {
-            ("Deployment", "keycloakagent"),
-            ("Secret", "keycloakagent-admin"),
-            ("ConfigMap", "keycloakagent-config"),
-        }
-        documents = self.manifests[ROOT / "ops"]
-        self.assertEqual(set(documents), expected)
-        for identifier, document in documents.items():
-            with self.subTest(resource=identifier):
-                self.assertIn("\n  namespace: edc-v\n", document + "\n")
+    def test_combined_release_includes_both_subcharts_and_keeps_proxy_identity(self):
+        for name in ("jad-ui", "keycloak", "keycloakagent", "edc-administration-api-client",
+                     "file-sharing-app", "file-sharing-app-mongodb"):
+            self.assertIn(("Deployment", name), self.manifests)
+        self.assertIn(("PersistentVolumeClaim", "file-sharing-app-mongodb"), self.manifests)
+        self.assertIn(("ServiceAccount", "edc-administration-api-client"), self.manifests)
+        self.assertIn('serviceAccountName: "edc-administration-api-client"',
+                      self.manifests["Deployment", "edc-administration-api-client"])
+        agent = self.manifests["Deployment", "keycloakagent"]
+        self.assertIn('name: JWTLET_EDC_PROXY_SA\n              value: "edc-administration-api-client"', agent)
+        self.assertIn('name: CONTROLPLANE_MANAGEMENT_URL', agent)
+        self.assertIn('name: SIGLET_SIGNALING_URL', agent)
+        self.assertIn("jad.localhost", self.manifests["HTTPRoute", "jad-ui"])
+        self.assertIn('"redirectUri": "http://jad.localhost/login"', self.manifests["ConfigMap", "jad-ui-config"])
+
+    def test_agent_configmap_uses_source(self):
+        config = self.manifests["ConfigMap", "keycloakagent-config"]
+        embedded = config.split("  agent.py: |\n", 1)[1].split("  requirements.txt: |", 1)[0]
+        source = (ROOT / "ops/keycloakagent/agent.py").read_text()
+        self.assertEqual(dedent(embedded).rstrip(), source.rstrip())
+
+    def test_seed_only_flags_disable_other_resources(self):
+        documents = self.render("--set", "ui.enabled=false,keycloak.enabled=false,keycloakAgent.enabled=false,"
+                                "file-sharing-app.enabled=false,edc-administration-api-client.enabled=false")
+        self.assertEqual(set(documents), {
+            ("Job", "jad-profile-seed"),
+            ("ConfigMap", "jad-profile-schema"),
+            ("ConfigMap", "jad-profile-seed-code"),
+            ("ConfigMap", "jad-profile-seed-settings"),
+        })
 
 
 if __name__ == "__main__":

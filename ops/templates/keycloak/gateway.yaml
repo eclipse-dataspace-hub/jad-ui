@@ -1,0 +1,14 @@
+{{- if and .Values.keycloak.enabled .Values.keycloak.gateway.enabled }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: keycloak-gateway
+  namespace: {{ .Release.Namespace }}
+spec:
+  gatewayClassName: {{ .Values.keycloak.gateway.className | quote }}
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: {{ .Values.keycloak.gateway.hostname | quote }}
+{{- end }}

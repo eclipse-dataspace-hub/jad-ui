@@ -1,7 +1,9 @@
+{{- if .Values.profileSeed.enabled }}
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: jad-profile-seed
+  namespace: {{ .Release.Namespace }}
   labels:
     app: jad-profile-seed
     platform: edcv
@@ -17,7 +19,7 @@ spec:
     spec:
       # Created and JWTlet-mapped by core-platform-distribution. Do not create a
       # new SA here: the mapping for seed-jobs already grants admin on issuer.
-      serviceAccountName: seed-jobs
+      serviceAccountName: {{ .Values.profileSeed.serviceAccountName | quote }}
       automountServiceAccountToken: false
       restartPolicy: Never
       securityContext:
@@ -28,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: seed
-          image: python:3.13-slim
+          image: {{ .Values.profileSeed.image | quote }}
           command: ["python", "-B", "/seed/seed.py"]
           envFrom:
             - configMapRef:
@@ -67,5 +69,6 @@ spec:
             sources:
               - serviceAccountToken:
                   path: token
-                  audience: https://kubernetes.default.svc.cluster.local
+                  audience: {{ .Values.profileSeed.subjectTokenAudience | quote }}
                   expirationSeconds: 3600
+{{- end }}
