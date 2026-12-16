@@ -53,7 +53,7 @@ causes the Job to fail rather than overwrite an unrelated record.
 ## Deploy / rerun
 
 Prepare the chart dependencies as described in the
-[deployment instructions](../../README.md#deploy-kubernetes-dev-services). From
+[deployment instructions](../../README.md#deploy-with-helm). From
 the repository root, deploy the chart and follow the seed:
 
 ```bash
@@ -154,7 +154,7 @@ review the payloads before applying to production.
 ## Local checks
 
 Requires Python, Helm and the chart dependencies (see the
-[deployment instructions](../../README.md#deploy-kubernetes-dev-services)); no
+[deployment instructions](../../README.md#deploy-with-helm)); no
 Chrome or Kubernetes cluster is required:
 
 ```bash

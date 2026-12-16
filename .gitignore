@@ -5,6 +5,7 @@
 /tmp
 /out-tsc
 /bazel-out
+/ops/charts/
 
 # Node
 /node_modules
